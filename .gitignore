@@ -4,3 +4,6 @@ __pycache__/
 .env
 *.png
 deploy/deploy.env
+# Local secrets: everything in local/ is ignored except the template
+local/*
+!local/secrets.env.example

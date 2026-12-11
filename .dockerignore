@@ -1,4 +1,8 @@
 deploy/
+local/
+.venv/
+.git/
+.github/
 *.md
 .env
 __pycache__/

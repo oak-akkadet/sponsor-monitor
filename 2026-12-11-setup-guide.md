@@ -20,7 +20,7 @@
 |---|---|
 | `check_balance.py` | The checker: sign-in, parse Balance page, send email |
 | `requirements.txt`, `Dockerfile`, `.dockerignore` | Container image |
-| `deploy/deploy-azure.sh` | Creates RG, identity, Key Vault, ACR, ACA environment and the scheduled job |
+| `deploy/deploy-azure.sh` | Creates RG, identity, Key Vault, ACA environment and the scheduled job (image comes from Docker Hub) |
 | `deploy/setup-mail-permission.ps1` | Lets the job send mail only as the shared mailbox |
 
 ---
@@ -74,10 +74,10 @@ bash deploy/deploy-azure.sh
 ```
 
 Notes:
-- `az acr build` builds the image in Azure, so Docker Desktop is not needed.
+- The image is built by GitHub Actions and pushed to a public Docker Hub repository (set `IMAGE` in `deploy/deploy.env`). No registry resource is created in Azure and Docker Desktop is not needed. GHCR was tested and is too slow to pull from Container Apps in Southeast Asia.
 - The schedule is set in UTC: `0 1 * * 1` = Monday 08:00 Bangkok.
 - The script prints the Key Vault name and the managed identity IDs. Keep them for Steps 4 and 5.
-- Approximate cost: a few USD per month (ACR Basic about 5 USD; the job itself costs pennies). If the subscription is a sponsorship one, the credit pays for it.
+- Approximate cost: about 0 USD per month (the job runs a couple of minutes a week inside the free grant; Key Vault operations cost cents).
 
 ## Step 4 - Store secrets in Key Vault
 

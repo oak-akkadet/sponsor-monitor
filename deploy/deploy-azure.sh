@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
 # Deploy the Azure Sponsorship Monitor as a scheduled Azure Container Apps Job.
+# The image is pulled from Docker Hub (public); GitHub Actions builds and pushes it.
 # Run from the project folder (the one containing Dockerfile):
 #   bash deploy/deploy-azure.sh
 # Prerequisites: Azure CLI 2.60+ logged in (az login), containerapp extension
-# (az extension add --name containerapp --upgrade). No local Docker needed.
+# (az extension add --name containerapp --upgrade), and IMAGE set in deploy/deploy.env.
 
 set -euo pipefail
 
 # Settings come from deploy/deploy.env (git-ignored). Copy deploy.env.example to start.
-# ACR and KV must be globally unique; keep them fixed so re-runs reuse the same resources.
+# KV must be globally unique; keep it fixed so re-runs reuse the same resources.
 # Container Apps cron is UTC. "0 1 * * 1" = every Monday 08:00 Bangkok time.
 set -a
 # shellcheck disable=SC1091
 . "$(dirname "$0")/deploy.env"
+# Accounts and recipients are kept in local/secrets.env when it exists
+[ -f "$(dirname "$0")/../local/secrets.env" ] && . "$(dirname "$0")/../local/secrets.env"
 set +a
 
 az account set --subscription "$SUBSCRIPTION_ID"
@@ -38,12 +41,7 @@ ME=$(az ad signed-in-user show --query id -o tsv)
 az role assignment create --assignee-object-id "$ME" --assignee-principal-type User \
   --role "Key Vault Secrets Officer" --scope "$KV_ID" -o none
 
-echo "4/7 Container registry + cloud build"
-az acr show -n "$ACR" -o none 2>/dev/null || az acr create -g "$RG" -n "$ACR" --sku Basic -o none
-ACR_ID=$(az acr show -n "$ACR" --query id -o tsv)
-az role assignment create --assignee-object-id "$UAMI_PRINCIPAL_ID" --assignee-principal-type ServicePrincipal \
-  --role AcrPull --scope "$ACR_ID" -o none
-az acr build -r "$ACR" -t sponsor-monitor:latest .
+echo "4/7 Image: $IMAGE (built and pushed by GitHub Actions to Docker Hub; no registry resource needed)"
 
 echo "5/7 Container Apps environment"
 az containerapp env show -g "$RG" -n "$ACA_ENV" -o none 2>/dev/null || \
@@ -54,8 +52,7 @@ az containerapp job show -g "$RG" -n "$JOB" -o none 2>/dev/null && echo "  job a
 az containerapp job create -g "$RG" -n "$JOB" --environment "$ACA_ENV" \
   --trigger-type Schedule --cron-expression "$CRON" \
   --replica-timeout 1200 --replica-retry-limit 1 --parallelism 1 --replica-completion-count 1 \
-  --image "$ACR.azurecr.io/sponsor-monitor:latest" \
-  --registry-server "$ACR.azurecr.io" --registry-identity "$UAMI_ID" \
+  --image "$IMAGE" \
   --mi-user-assigned "$UAMI_ID" \
   --cpu 1.0 --memory 2.0Gi \
   --env-vars \
