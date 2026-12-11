@@ -1,0 +1,5 @@
+playwright>=1.48
+pyotp>=2.9
+requests>=2.32
+azure-identity>=1.19
+azure-keyvault-secrets>=4.9

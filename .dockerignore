@@ -1,0 +1,4 @@
+deploy/
+*.md
+.env
+__pycache__/
