@@ -428,11 +428,11 @@ def build_email(results: list[BalanceResult]) -> tuple[str, str]:
     legend = (
         "<table cellpadding='0' cellspacing='0' style='margin-top:14px;font-size:11px;color:#555'><tr>"
         "<td style='width:12px;height:12px;background:#d93025'></td>"
-        "<td style='padding:0 14px 0 6px'>Red: remaining below 10%, expires within 14 days, not Active, or check failed</td>"
+        "<td style='padding:0 14px 0 6px'>Remaining below 10%, expires within 14 days, not Active, or check failed</td>"
         "<td style='width:12px;height:12px;background:#f2a600'></td>"
-        "<td style='padding:0 14px 0 6px'>Yellow: remaining below 20% or expires within 30 days</td>"
+        "<td style='padding:0 14px 0 6px'>Remaining below 20% or expires within 30 days</td>"
         "<td style='width:12px;height:12px;background:#1e8e3e'></td>"
-        "<td style='padding:0 0 0 6px'>Green: OK</td></tr></table>"
+        "<td style='padding:0 0 0 6px'>OK</td></tr></table>"
     )
     html = (
         "<div style='font-family:Segoe UI,Arial,sans-serif;color:#222'>"
