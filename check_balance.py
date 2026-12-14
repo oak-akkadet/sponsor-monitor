@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import html as htmllib
 import json
 import os
 import re
@@ -263,6 +264,27 @@ def parse_balance(text: str) -> dict:
     return data
 
 
+def severity(r: BalanceResult) -> str:
+    """Return "crit" (red), "warn" (yellow) or "ok" (green) for one account."""
+    crit_pct = float(os.getenv("ALERT_CRITICAL_PCT", "10"))
+    crit_days = int(os.getenv("ALERT_CRITICAL_DAYS", "14"))
+    warn_pct = float(os.getenv("ALERT_REMAINING_PCT", "20"))
+    warn_days = int(os.getenv("ALERT_EXPIRY_DAYS", "30"))
+    if not r.ok:
+        return "crit"
+    if r.status and r.status.lower() != "active":
+        return "crit"
+    if r.remaining_pct is not None and r.remaining_pct < crit_pct:
+        return "crit"
+    if r.days_to_expiry is not None and r.days_to_expiry <= crit_days:
+        return "crit"
+    if r.remaining_pct is not None and r.remaining_pct < warn_pct:
+        return "warn"
+    if r.days_to_expiry is not None and r.days_to_expiry <= warn_days:
+        return "warn"
+    return "ok"
+
+
 def evaluate_alerts(r: BalanceResult) -> None:
     pct_limit = float(os.getenv("ALERT_REMAINING_PCT", "20"))
     day_limit = int(os.getenv("ALERT_EXPIRY_DAYS", "30"))
@@ -335,45 +357,82 @@ def _fmt(v, suffix=""):
     return f"{v}{suffix}"
 
 
-def build_email(results: list[BalanceResult]) -> tuple[str, str]:
-    now = datetime.now(BKK).strftime("%Y-%m-%d %H:%M")
-    alert_count = sum(1 for r in results if r.alerts)
-    total_remaining = sum(r.remaining or 0 for r in results if r.ok)
-    subject = (
-        f"[{'ACTION' if alert_count else 'OK'}] Azure Sponsorship balance - "
-        f"{total_remaining:,.2f} USD remaining across {len(results)} account(s)"
+_SEV = {
+    "ok": {"bg": "#ffffff", "bar": "#1e8e3e"},
+    "warn": {"bg": "#fff8db", "bar": "#f2a600"},
+    "crit": {"bg": "#fde8e8", "bar": "#d93025"},
+}
+_TD = "padding:10px;border-bottom:1px solid #e0e0e0"
+
+
+def _row_html(r: BalanceResult) -> str:
+    sev = severity(r)
+    c = _SEV[sev]
+    esc = htmllib.escape
+    account = f"<td style='border-left:5px solid {c['bar']};{_TD}'><b>{esc(r.account)}</b></td>"
+    if not r.ok:
+        reason = esc((r.error or "unknown error").split("\n")[0].split(": ", 1)[-1][:160])
+        return (
+            f"<tr style='background:{c['bg']}'>{account}"
+            f"<td colspan='5' style='{_TD};color:#a50e0e'>Check failed: {reason}</td></tr>"
+        )
+    pct = r.remaining_pct if r.remaining_pct is not None else 0.0
+    width = max(2, min(100, pct))
+    pct_text = f"{pct:.1f}".rstrip("0").rstrip(".")
+    bar = (
+        "<table cellpadding='0' cellspacing='0' style='width:120px;margin-top:4px'><tr>"
+        "<td style='background:#e8eaed;height:6px;font-size:0;line-height:0'>"
+        f"<div style='width:{width}%;height:6px;background:{c['bar']};font-size:0;line-height:0'>&nbsp;</div>"
+        "</td></tr></table>"
+    )
+    crit_days = int(os.getenv("ALERT_CRITICAL_DAYS", "14"))
+    warn_days = int(os.getenv("ALERT_EXPIRY_DAYS", "30"))
+    date_style = ""
+    if r.days_to_expiry is not None:
+        if r.days_to_expiry <= crit_days:
+            date_style = "color:#a50e0e;font-weight:bold"
+        elif r.days_to_expiry <= warn_days:
+            date_style = "color:#8a5a00;font-weight:bold"
+    return (
+        f"<tr style='background:{c['bg']}'>{account}"
+        f"<td style='{_TD}'>{esc(r.status or '-')}</td>"
+        f"<td style='{_TD}' align='right'><b style='font-size:15px'>{_fmt(r.remaining)}</b>"
+        f"<div style='color:#555;font-size:11px'>{pct_text}% left</div>{bar}</td>"
+        f"<td style='{_TD};color:#555' align='right'>{_fmt(r.used)}</td>"
+        f"<td style='{_TD};color:#555' align='right'>{_fmt(r.total_credit)}</td>"
+        f"<td style='{_TD};{date_style}'>{esc(r.end_date or '-')}</td></tr>"
     )
 
-    rows = []
-    for r in results:
-        color = "#fde8e8" if r.alerts else "#ffffff"
-        notes = "<br>".join(r.alerts) if r.alerts else "OK"
-        if r.error:
-            notes += f"<br><small>{r.error}</small>"
-        rows.append(
-            f"<tr style='background:{color}'>"
-            f"<td>{r.account}</td><td>{r.status or '-'}</td>"
-            f"<td align='right'>{_fmt(r.total_credit)}</td>"
-            f"<td align='right'>{_fmt(r.used)}</td>"
-            f"<td align='right'><b>{_fmt(r.remaining)}</b></td>"
-            f"<td align='right'>{_fmt(r.remaining_pct, '%')}</td>"
-            f"<td align='right'>{_fmt(r.active_subscriptions)}</td>"
-            f"<td>{r.end_date or '-'} ({_fmt(r.days_to_expiry)} days)</td>"
-            f"<td>{r.usage_through or '-'}</td>"
-            f"<td>{notes}</td></tr>"
-        )
 
-    html = f"""
-<p>Weekly Azure Sponsorship balance check, run {now} (Bangkok time).</p>
-<p><b>Total remaining:</b> {total_remaining:,.2f} USD &nbsp; | &nbsp; <b>Accounts needing action:</b> {alert_count}</p>
-<table border='1' cellpadding='6' cellspacing='0' style='border-collapse:collapse;font-family:Segoe UI,Arial;font-size:13px'>
-<tr style='background:#f2f2f2'>
-<th>Account</th><th>Status</th><th>Total (USD)</th><th>Used (USD)</th><th>Remaining (USD)</th>
-<th>Remaining %</th><th>Active subs</th><th>End date</th><th>Usage through</th><th>Notes</th></tr>
-{''.join(rows)}
-</table>
-<p style='color:#666;font-size:12px'>Source: microsoftazuresponsorships.com Balance page. Sent automatically by the Azure Sponsorship Monitor job.</p>
-"""
+def build_email(results: list[BalanceResult]) -> tuple[str, str]:
+    sevs = [severity(r) for r in results]
+    needs_attention = any(s != "ok" for s in sevs)
+    total_remaining = sum(r.remaining or 0 for r in results if r.ok)
+    subject = (
+        f"[{'ACTION' if needs_attention else 'OK'}] Azure Sponsorship balance - "
+        f"{total_remaining:,.2f} USD remaining across {len(results)} account(s)"
+    )
+    th = "padding:8px 10px"
+    head = (
+        "<tr style='background:#f1f3f4;color:#555;font-size:11px;text-transform:uppercase;letter-spacing:.4px'>"
+        f"<th align='left' style='{th}'>Account</th><th align='left' style='{th}'>Status</th>"
+        f"<th align='right' style='{th}'>Remaining (USD)</th><th align='right' style='{th}'>Used</th>"
+        f"<th align='right' style='{th}'>Total</th><th align='left' style='{th}'>End date</th></tr>"
+    )
+    legend = (
+        "<table cellpadding='0' cellspacing='0' style='margin-top:14px;font-size:11px;color:#555'><tr>"
+        "<td style='width:12px;height:12px;background:#d93025'></td>"
+        "<td style='padding:0 14px 0 6px'>Red: remaining below 10%, expires within 14 days, not Active, or check failed</td>"
+        "<td style='width:12px;height:12px;background:#f2a600'></td>"
+        "<td style='padding:0 14px 0 6px'>Yellow: remaining below 20% or expires within 30 days</td>"
+        "<td style='width:12px;height:12px;background:#1e8e3e'></td>"
+        "<td style='padding:0 0 0 6px'>Green: OK</td></tr></table>"
+    )
+    html = (
+        "<div style='font-family:Segoe UI,Arial,sans-serif;color:#222'>"
+        "<table cellpadding='0' cellspacing='0' style='width:100%;max-width:960px;border-collapse:collapse;font-size:13px'>"
+        f"{head}{''.join(_row_html(r) for r in results)}</table>{legend}</div>"
+    )
     return subject, html
 
 
