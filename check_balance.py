@@ -363,13 +363,19 @@ _SEV = {
     "crit": {"bg": "#fde8e8", "bar": "#d93025"},
 }
 _TD = "padding:10px;border-bottom:1px solid #e0e0e0"
+_STRIPE_BORDER = "border-bottom:1px solid #e0e0e0"
 
 
 def _row_html(r: BalanceResult) -> str:
     sev = severity(r)
     c = _SEV[sev]
     esc = htmllib.escape
-    account = f"<td style='border-left:5px solid {c['bar']};{_TD}'><b>{esc(r.account)}</b></td>"
+    # The coloured stripe is its own narrow cell (not a thick border) so mail clients
+    # do not resolve conflicting border corners to black.
+    account = (
+        f"<td width='5' bgcolor='{c['bar']}' style='width:5px;padding:0;background:{c['bar']};{_STRIPE_BORDER}'></td>"
+        f"<td style='{_TD}'><b>{esc(r.account)}</b></td>"
+    )
     if not r.ok:
         reason = esc((r.error or "unknown error").split("\n")[0].split(": ", 1)[-1][:160])
         return (
@@ -415,7 +421,7 @@ def build_email(results: list[BalanceResult]) -> tuple[str, str]:
     th = "padding:8px 10px"
     head = (
         "<tr style='background:#f1f3f4;color:#555;font-size:11px;text-transform:uppercase;letter-spacing:.4px'>"
-        f"<th align='left' style='{th}'>Account</th><th align='left' style='{th}'>Status</th>"
+        f"<th style='padding:0;width:5px'></th><th align='left' style='{th}'>Account</th><th align='left' style='{th}'>Status</th>"
         f"<th align='right' style='{th}'>Remaining (USD)</th><th align='right' style='{th}'>Used</th>"
         f"<th align='right' style='{th}'>Total</th><th align='left' style='{th}'>End date</th></tr>"
     )
@@ -430,7 +436,7 @@ def build_email(results: list[BalanceResult]) -> tuple[str, str]:
     )
     html = (
         "<div style='font-family:Segoe UI,Arial,sans-serif;color:#222'>"
-        "<table cellpadding='0' cellspacing='0' style='width:100%;max-width:960px;border-collapse:collapse;font-size:13px'>"
+        "<table cellpadding='0' cellspacing='0' style='width:100%;max-width:960px;border-collapse:separate;border-spacing:0;font-size:13px'>"
         f"{head}{''.join(_row_html(r) for r in results)}</table>{legend}</div>"
     )
     return subject, html
